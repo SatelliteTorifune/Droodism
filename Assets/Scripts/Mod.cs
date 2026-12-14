@@ -189,7 +189,7 @@ namespace Assets.Scripts
                 {
                     if (pd.PartType.Name=="Eva"||pd.PartType.Name=="Eva-Tourist")
                     {
-                        pd.PartScript.GetModifier<SupportLifeScript>().Refresh();
+                        pd.PartScript.GetModifier<SupportLifeScript>().RefreshEverythingDrood();
                     }
                 }
             }

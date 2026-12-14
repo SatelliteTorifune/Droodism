@@ -355,7 +355,7 @@ namespace Assets.Scripts.Droodism.UserInterface
             {
                 if (pd.GetModifier<SupportLifeData>()!=null)
                 {
-                    pd.GetModifier<SupportLifeData>()?.Script.Refresh();
+                    pd.GetModifier<SupportLifeData>()?.Script.RefreshEverythingDrood();
                 }
                
             }

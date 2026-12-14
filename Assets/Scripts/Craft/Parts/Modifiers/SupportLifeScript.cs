@@ -41,6 +41,8 @@ using ModApi.Ui.Inspector;
 //2026 5 6 我讨厌你
 //2026 7 5 欲辩已忘言
 //2026 11 2 啊哈哈哈哈哈哈,这OOP吗
+//2026 11 25 点击输入文本...我开始怀疑这破玩意的思路合理性了,这对吗
+//2026 12 7 这个东西从思路上说就不对
 
 namespace Assets.Scripts.Craft.Parts.Modifiers
 {
@@ -64,6 +66,7 @@ namespace Assets.Scripts.Craft.Parts.Modifiers
         /// </summary>
         public bool IsHibernating { get; private set; }
         
+        //各个fuelTank,为什么是public你别管
         public IFuelSource OxygenSource { get; private set; }
         public IFuelSource WaterSource { get; private set; }
         public IFuelSource FoodSource { get; private set; }
@@ -90,13 +93,13 @@ namespace Assets.Scripts.Craft.Parts.Modifiers
         public bool IsTourist { get; private set; }
        
         /// <summary>
-        /// 当前计算辐射值累计的配置模型
+        /// 当前计算辐射值累计的配置
         /// Config Model for Calculating Radiation Level
         /// </summary>
         public RadiationBeltConfig RadiationBeltConfig { get; private set; }
         
         /// <summary>
-        /// 指示小蓝人是否可以被治疗。
+        /// 小蓝人是否可以被治疗。
         /// </summary>
         public bool CanHeal { get; private set; }
 
@@ -131,16 +134,16 @@ namespace Assets.Scripts.Craft.Parts.Modifiers
         private float craftRadiationProtection;
 
         private static BreathablePlanets _breathablePlanetsCache;
-        private static bool _breathablePlanetsCacheLoaded;
+        private static bool breathablePlanetsCacheLoaded;
 
         /// <summary>
         /// 大气组分呼吸检测缓存：当前缓存的父行星引用
         /// </summary>
-        private IPlanetNode _cachedBreathableBody;
+        private IPlanetNode cachedBreathableBody;
         /// <summary>
         /// 大气组分呼吸检测缓存：当前行星是否可呼吸
         /// </summary>
-        private bool _cachedIsBreathable;
+        private bool cachedIsBreathable;
         /// <summary>
         /// 可呼吸所需的最低氧气质量分数阈值
         /// </summary>
@@ -159,7 +162,6 @@ namespace Assets.Scripts.Craft.Parts.Modifiers
         /// 是否正在修复零件
         /// </summary>
         private bool isRepairing;
-
         #endregion
 
         #region 生命周期函数循环
@@ -187,7 +189,7 @@ namespace Assets.Scripts.Craft.Parts.Modifiers
             Data._co2AmountBuffer=0;
             Data._wastedWaterAmountBuffer=0;
             Data._solidWasteAmountBuffer=0;
-            Refresh();
+            RefreshEverythingDrood();
             Data.LastLoadTime = (long)FlightSceneScript.Instance.FlightState.Time;
             
         }
@@ -198,8 +200,10 @@ namespace Assets.Scripts.Craft.Parts.Modifiers
         /// </summary>
         void IFlightStart.FlightStart(in FlightFrameData frame)
         {
-            Game.Instance.FlightScene.FlightEnded+=OnFlightEnded;
-            Game.Instance.FlightScene.PlayerChangedSoi += OnPlayerChangedSoi;
+
+            var flightScene = Game.Instance.FlightScene;
+            flightScene.FlightEnded += OnFlightEnded;
+            flightScene.PlayerChangedSoi += OnPlayerChangedSoi;
         
             this.Data.InspectorEnabled = true;
             if (this.PartScript.Data.PartType.Name == "Eva-Tourist")
@@ -208,7 +212,7 @@ namespace Assets.Scripts.Craft.Parts.Modifiers
             }
             evaScript = this.PartScript.GetModifier<EvaScript>();
             UpdateCurrentPlanet();
-            this.RadiationBeltConfig = RadiationBeltConfig.LoadFromFile(currentPlanetName);
+            UpdateCurrentRaidationBelConfig();
             LoadRadiationData();
         }
 
@@ -216,41 +220,35 @@ namespace Assets.Scripts.Craft.Parts.Modifiers
         /// 实现IFlightUpdate接口，在飞行期间每帧调用。
         /// Implements the IFlightUpdate interface, called every frame during flight.
         /// </summary>
-        void IFlightUpdate.FlightUpdate(in FlightFrameData frame)
+        void IFlightUpdate.FlightUpdate(in FlightFrameData frameData)
         {
-            if (frame.DeltaTimeWorld == 0.0) 
+            if (frameData.DeltaTimeWorld == 0.0) 
                 return;
 
             UpdateRunningStatus();
-            CheckRadiationState(frame.DeltaTimeWorld);
-            DamageRadiation(frame.DeltaTimeWorld);
+            CheckRadiationState(frameData.DeltaTimeWorld);
+            DamageRadiation(frameData.DeltaTimeWorld);
             UpdateHealingStatus();
             
             if (!IsHibernating)
             {
-                UpdateLifeSupport(frame.DeltaTimeWorld, false);
-                OverLoadHandling(frame);
+                UpdateLifeSupport(frameData.DeltaTimeWorld, false);
+                OverLoadHandling(frameData);
             }
             if (ModSettings.Instance.ActiveUpdateRadiationBeltConfig)
             {
                 this.RadiationBeltConfig = RadiationBeltManager.Instance.GetRuntimeConfigForPlanet(currentPlanetName);
             }
-            
+
+            UpdateRepairingLogic(frameData);
             MissionDurationTime = (long)Game.Instance.FlightScene.FlightState.Time - Data.MissionStartTime;
-            if (isRepairing)
-            {
-                var selectedPart = Game.Instance.FlightScene.ViewManager.GameView.SelectedPart;
-                if (selectedPart != null)
-                {
-                    RepairPartWorkingLogic(frame, selectedPart.Data);
-                }
-                else
-                {
-                    isRepairing = false;
-                }
-            }
+            
         }
 
+        /// <summary>
+        /// 这破玩意我不是很想细说,总之在当前的版本里降落伞已经死了
+        /// </summary>
+        /// <param name="frame"></param>
         void IFlightFixedUpdate.FlightFixedUpdate(in FlightFrameData frame)
         {
             if (frame.DeltaTimeWorld == 0.0) 
@@ -262,7 +260,7 @@ namespace Assets.Scripts.Craft.Parts.Modifiers
         }
 
         /// <summary>
-        /// 在加载飞船时调用，触发飞船结构变化处理。
+        /// 在加载载具时调用，触发载具结构变化处理。
         /// Called when the craft is loaded, triggers craft structure change handling.
         /// </summary>
         public override void OnCraftLoaded(ICraftScript craftScript, bool movedToNewCraft)
@@ -270,11 +268,11 @@ namespace Assets.Scripts.Craft.Parts.Modifiers
             base.OnCraftLoaded(craftScript, movedToNewCraft);
             if(!Game.InFlightScene)
                 return;
-            Refresh();
+            RefreshEverythingDrood();
         }
 
         /// <summary>
-        /// 在飞船结构变化时调用，如果在飞行场景中，则刷新燃料源。
+        /// 在载具结构变化时调用，如果在飞行场景中，则刷新燃料源。
         /// Called when the craft structure changes, refreshes fuel sources if in flight scene.
         /// </summary>
         public override void OnCraftStructureChanged(ICraftScript craftScript)
@@ -282,17 +280,20 @@ namespace Assets.Scripts.Craft.Parts.Modifiers
             if(!Game.InFlightScene)
                 return;
             base.OnCraftStructureChanged(craftScript);
-            Refresh();
-            Mod.Log("OnCraftStructureChanged调用RefreshFuelSource();");
+            RefreshEverythingDrood();
         }
 
-        /// <summary>
-        /// Called when the craft ends, removes extra fuel tanks.
-        /// </summary>
         public override void FlightEnd()
         {
-            Game.Instance.FlightScene.FlightEnded -= OnFlightEnded;
-            Game.Instance.FlightScene.PlayerChangedSoi -= OnPlayerChangedSoi;
+            base.FlightEnd();
+
+            var flightScene = Game.Instance?.FlightScene;
+            if (flightScene != null)
+            {
+                flightScene.FlightEnded -= OnFlightEnded;
+                flightScene.PlayerChangedSoi -= OnPlayerChangedSoi;
+            }
+
             OnCraftUnloaded();
         }
 
@@ -301,10 +302,7 @@ namespace Assets.Scripts.Craft.Parts.Modifiers
             FlightEnd();
         }
 
-        /// <summary>
-        /// Called when a part this modifier is attached to is pulled out in the designer.  This is called before DesignerStart() and while the previous part is still selected.
-        /// </summary>
-        /// <param name="assembly">The assembly this modifier's part is within (will contain all parts if contained in a sub-assembly).</param>
+        //在Designer里给配置DroodismCrewData用的
         public override void OnDesignerPullout(Assembly assembly)
         {
             base.OnDesignerPullout(assembly);
@@ -401,7 +399,7 @@ namespace Assets.Scripts.Craft.Parts.Modifiers
         /// 根据当前场景和EVA状态刷新燃料源。
         /// Refreshes the fuel sources based on the current scene and EVA status.
         /// </summary>
-        public void Refresh()
+        public void RefreshEverythingDrood()
         {
             if (PartScript == null || PartScript.Modifiers == null)
             {
@@ -706,11 +704,12 @@ namespace Assets.Scripts.Craft.Parts.Modifiers
         public bool IsBackgroundUpdateEnabled => ModSettings.Instance.BackGroundCalculation.Value;
 
         /// <summary>
-        /// 后台补算入口（由 BackGroundCalculator 在飞船重新进入游戏视图时调用）。
+        /// 后台补算入口（由 BackGroundCalculator 在载具重新进入游戏视图时调用）。
         /// 先算休眠时长（受休眠舱电量限制），再用剩余时间结算资源，最后结算辐射与伤害。
         /// </summary>
         public void BackgroundUpdate(double elapsedSeconds)
         {
+            
             if (elapsedSeconds <= 0.0)
             {
                 return;
@@ -729,10 +728,10 @@ namespace Assets.Scripts.Craft.Parts.Modifiers
 
             if (this.RadiationBeltConfig == null && !string.IsNullOrEmpty(currentPlanetName))
             {
-                this.RadiationBeltConfig = RadiationBeltConfig.LoadFromFile(currentPlanetName);
+                UpdateCurrentRaidationBelConfig();
             }
             
-            Refresh();
+            RefreshEverythingDrood();
             
             double hibernationSeconds = SettleHibernation(elapsedSeconds);
             
@@ -786,8 +785,8 @@ namespace Assets.Scripts.Craft.Parts.Modifiers
 
 
         /// <summary>
-        /// 飞船卸载出游戏视图时调用：把存档里的维生燃料箱数据剥掉（保留原有行为）。
-        /// 结算时间戳由 BackGroundCalculator 通过 IBackGroundData 统一维护，这里不再写 LastLoadTime。
+        /// 载具卸载出游戏视图时调用：把存档里的维生燃料箱数据剥掉（保留原有行为）。
+        /// 为了以前非要给小蓝人加fuelTank留下的技术债,防止某些情况下小蓝人身上有维生燃料的fuelTank
         /// </summary>
         private void OnCraftUnloaded()
         {
@@ -807,9 +806,9 @@ namespace Assets.Scripts.Craft.Parts.Modifiers
 
         private static BreathablePlanets GetBreathablePlanets()
         {
-            if (!_breathablePlanetsCacheLoaded)
+            if (!breathablePlanetsCacheLoaded)
             {
-                _breathablePlanetsCacheLoaded = true;
+                breathablePlanetsCacheLoaded = true;
                 try
                 {
                     _breathablePlanetsCache = BreathablePlanets.LoadFromFile();
@@ -846,12 +845,12 @@ namespace Assets.Scripts.Craft.Parts.Modifiers
             if (parent == null) return false;
 
             // 缓存：行星体不变就不重新计算
-            if (parent != _cachedBreathableBody)
+            if (parent != cachedBreathableBody)
             {
-                _cachedBreathableBody = parent;
-                _cachedIsBreathable = ComputeBreathable(parent);
+                cachedBreathableBody = parent;
+                cachedIsBreathable = ComputeBreathable(parent);
             }
-            return _cachedIsBreathable;
+            return cachedIsBreathable;
         }
 
         /// <summary>
@@ -868,7 +867,7 @@ namespace Assets.Scripts.Craft.Parts.Modifiers
                 if (atmosphereComponent == null) continue;
 
                 // 兼容 GasId 的两种可能命名
-                if (atmosphereComponent.GasId == "LOX" )//|| atmosphereComponent.GasId == "O2")
+                if (atmosphereComponent.GasId == "LOX" )
                 {
                     return atmosphereComponent.MassFraction >= MinBreathableOxygenFraction;
                 }
@@ -901,25 +900,23 @@ namespace Assets.Scripts.Craft.Parts.Modifiers
             {
                 Mod.Log("UpdateCurrentPlanet调用出问题了{0}", e);
             }
-            this.RadiationBeltConfig = RadiationBeltConfig.LoadFromFile(currentPlanetName);
+
+            UpdateCurrentRaidationBelConfig();
         }
         
-        /// <summary>
-        /// 重载,手动输入名称
-        /// </summary>
-        private void UpdateCurrentPlanet(string name)
-        {
-            if (!Game.InFlightScene)
-            {
-                return;
-            }
-            currentPlanetName = name;
-            this.RadiationBeltConfig = RadiationBeltConfig.LoadFromFile(name);
-        }
-
         private void OnPlayerChangedSoi(ICraftNode craftNode, IOrbitNode orbitNode)
         {
-            UpdateCurrentPlanet(orbitNode.Name);
+            currentPlanetName = orbitNode.Name;
+           UpdateCurrentRaidationBelConfig(orbitNode.Name);
+        }
+
+        private void UpdateCurrentRaidationBelConfig()
+        {
+            this.RadiationBeltConfig = RadiationBeltConfig.LoadFromFile(currentPlanetName);
+        }
+        private void UpdateCurrentRaidationBelConfig(string name)
+        {
+            this.RadiationBeltConfig = RadiationBeltConfig.LoadFromFile(name);
         }
 
         #endregion
@@ -1603,6 +1600,21 @@ namespace Assets.Scripts.Craft.Parts.Modifiers
 
         #region 零件修复
 
+        private void UpdateRepairingLogic(FlightFrameData data)
+        {
+            if (isRepairing)
+            {
+                var selectedPart = Game.Instance.FlightScene.ViewManager.GameView.SelectedPart;
+                if (selectedPart != null)
+                {
+                    RepairPartWorkingLogic(data, selectedPart.Data);
+                }
+                else
+                {
+                    isRepairing = false;
+                }
+            }
+        }
         private void RepairPart()
         {
             var part = Game.Instance.FlightScene.ViewManager.GameView.SelectedPart;

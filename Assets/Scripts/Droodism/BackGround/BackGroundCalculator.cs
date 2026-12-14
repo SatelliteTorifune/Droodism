@@ -14,23 +14,7 @@ using ModApi.Scenes.Events;
 
 namespace Assets.Scripts.Droodism.BackGround
 {
-    /// <summary>
-    /// 后台结算调度器。
-    ///
-    /// 设计原则：**没有持续的后台计算**。
-    /// 整个后台补算只在"飞船重新加载进游戏视图"的瞬间做一次：
-    ///     补算秒数 = 当前游戏时间 - 零件数据里保存的上次结算时间
-    /// 其余时间：
-    /// - 飞船在视图内：各零件自己的 FlightUpdate 正常按帧结算（这是实时逻辑，不是后台计算）；
-    /// - 飞船不在视图内：什么都没在跑，也不做任何计算，只保留时间戳。
-    ///
-    /// 时间戳由两部分维护，都不是周期性任务：
-    /// - 零件数据被序列化时（存档 / 卸载写盘）——`BackgroundPartModifierData.GenerateStateXml`；
-    /// - 飞船卸载出游戏视图时（UnloadingFromGameView）——本类。
-    ///
-    /// 事件挂钩同样是一次性的：飞行场景初始化后注册到所有飞船节点，之后靠
-    /// FlightState.CraftNodeAdded / CraftNodeRemoved 维护，不再逐帧轮询。
-    /// </summary>
+    
     public class BackGroundCalculator : MonoBehaviourBase
     {
         public static BackGroundCalculator Instance { get; private set; }
